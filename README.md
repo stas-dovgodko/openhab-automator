@@ -8,6 +8,16 @@ The package lets you write openHAB JS rules that build **automations** which com
 
 ---
 
+## Upgrading from 0.9.1 to 0.10.0
+
+**Check temperature and power rules before updating.** A `Number:<unit>` getter and its numeric history aggregates now return plain numbers. Replace `this.Temp.float` with `this.Temp` and `this.Temp_average_5m.float` with `this.Temp_average_5m`. Use `this.Temp_quantity` for the unit-aware object or `this.Temp_tempC` for a Celsius value. Declare `Temp` in `dependsOf`.
+
+Manual override follows actual state changes. For motors, call `.autoWindow(90)` before adding handlers to ignore intermediate travel reports for 90 seconds while still accepting explicit commands. A manual change preserves an existing pause or permanent `OFF`.
+
+Enabling a debounced handler queues a calculation for its next tick. Handlers without debounce wait for their regular triggers. If a history sample is missing, the handler skips the rest of that evaluation. Read dependencies before issuing commands.
+
+Run `npm test` with Node.js 22 or later for the isolated tests. The tests need no openHAB connection.
+
 ## Features
 
 - Automatic creation of:
@@ -24,6 +34,7 @@ The package lets you write openHAB JS rules that build **automations** which com
 - Safe command dispatch `auto(name, command)` with **loop protection** (cache marks for 5 s).
 - Convenient state and persistence aggregations via `get(name)`:
   - `ItemName_average_5m`, `…_minimum_1h`, `…_maximum_24h`, `…_sum_1d`, `…_deviation_30m`, `…_changed_10m`.
+  - Quantity modifiers: `ItemName_quantity`, `…_float`, `…_int`, `…_symbol`, `…_percent`, `…_tempC`, `…_tempF`.
 - Lifecycle callbacks: `onActivate()`, `onDisable()`, `onLog()`.
 
 ---
@@ -123,7 +134,7 @@ Changing `Automator_<name>`:
 During operation the Item receives `automator` metadata with a time estimate.
 
 ### Manual commands
-If a **manual** command is sent to any controlled Item, the automator disables itself (to the mode set by `manual()` or the default from `.options()`), so it **doesn’t fight** manual control.
+While the manager is `ON`, a manual change starts the configured pause. Changes during `OFF` or an existing pause preserve that mode and deadline.
 
 ---
 
@@ -173,9 +184,12 @@ Properties:
   - Return types:
     - `Switch` → `true|false` (ON/OFF)
     - `Contact` → `true|false` (OPEN/CLOSED)
-    - `Number`, `Dimmer` → number
-    - `Number:<unit>` → `QuantityType` (`quantityState`)
+    - `Number`, `Number:<unit>`, `Dimmer`, `Rollershutter` → number
     - others → raw `state`
+  - Quantity modifiers:
+    - `ItemName_quantity` → raw `QuantityType` (`quantityState`)
+    - `ItemName_float`, `ItemName_int`, `ItemName_symbol` → value parts from `QuantityType`
+    - `ItemName_percent`, `ItemName_tempC`, `ItemName_tempF` → converted numeric values
 - `this.auto(name, command)` — safely send a command with loop protection.
 - Syntactic sugar:
   - `this["ItemA"] = true`  ≡  `this.auto("ItemA", true)`
@@ -190,6 +204,8 @@ Properties:
 Inside automation rules, getters are available for all Items the automator depends on or controls. This is essentially a wrapper over `items` that verifies every Item used by the rule is properly declared in dependencies — and slightly simplifies the code.
 
 If an Item is persisted, you can append a suffix like `_average_5m` to obtain the corresponding aggregation. Supported suffixes: `average | minimum | maximum | deviation | sum | changed`.
+
+For `Number:<unit>` Items, the default getter returns a plain number (`numericState`). Use quantity modifiers when the unit or converted value matters, for example `Outdoor_Temperature_tempC`, `Battery_SOC_percent`, or `PV_Irradiance_quantity`.
 
 ---
 
@@ -329,8 +345,9 @@ By default the package adds:
 
 ## Under the Hood (good to know)
 
-- A **manual command** to a controlled Item → the Manager disables all Handlers (manual mode).  
-  If the command matches the last **automatic** one (recognized via `cache.private` mark), it’s not treated as manual.
+- `autoWindow(seconds)` filters intermediate motor positions. One matching command is recognized as automatic. Explicit commands such as `STOP` or a new target still trigger manual override. A device reporting only positions cannot distinguish a manual move during this window.
+- Missing history skips that evaluation. A debounced handler retries on its next tick. Numeric zero and a false change flag are valid.
+- The controller reconciles handler enablement every minute if persistence restored the mode silently.
 - Disabling “for N minutes” creates a `setTimeout` whose ID is cached; on logic restart the timer is restored from persistence history (`previousState`).
 - `Automator_Heatbeat` receives `Date.now()` as a heartbeat.
 - Cron expressions:
@@ -341,9 +358,9 @@ By default the package adds:
 
 ## Troubleshooting
 
-- **`not persisted?` in logs** — enable persistence for `Automator_<name>` or the controlled Items.
+- If a timed pause cannot be restored, check persistence for the controller Item.
 - **`automator handler not depends of <Item>`** — add this Item to `dependsOf(...)`.
-- **Debounce “doesn’t fire”** — ensure the `Handler` has at least one **other** trigger that produces events; `debounce()` only flushes them via the service cron.
+- Enabling a debounced handler queues one evaluation. Later evaluations require a dependency change or an interval trigger.
 
 ---
 
