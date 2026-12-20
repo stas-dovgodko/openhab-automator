@@ -1,10 +1,10 @@
 {
   "name": "openhab-automator",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "A utility toolkit for building automation controllers in openHAB (JS Scripting). The package creates a control Item `Automator_<name>` for one or more of your Items, supports a manual override of automation for N minutes with auto-restore, debouncing, periodic triggers, safe command dispatch, and a convenient rules API.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/automator.test.cjs"
   },
   "repository": {
     "type": "git",
